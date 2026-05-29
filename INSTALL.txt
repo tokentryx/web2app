@@ -1,0 +1,211 @@
+====================================================
+ Web2App AI Lite v2 — Installation Guide
+====================================================
+
+WHAT'S NEW IN v2
+────────────────────────────────────────────────────
+  ✅ Real APK compilation — users download a signed .apk
+  ✅ No Android Studio needed by end users
+  ✅ V1 + V2 + V3 APK signature schemes
+  ✅ QR code on download page for phone installs
+  ✅ Live build progress with step-by-step updates
+  ✅ Build diagnostics page (/diagnostics.php)
+  ✅ Auto-generated colored app icons
+  ✅ Retry failed builds from dashboard
+
+REQUIREMENTS
+────────────────────────────────────────────────────
+  • Ubuntu 20.04, 22.04, or 24.04 VPS (any provider)
+  • Min 1 GB RAM, 10 GB disk (builds cache grows)
+  • Apache2 + PHP 8.x + MySQL 5.7+
+  • OpenJDK 17
+  • Android SDK build-tools (aapt2, zipalign, apksigner)
+  • dalvik-exchange (dx — Java→DEX compiler)
+  • android.jar API 28 (~45 MB)
+
+  ⚠ Shared cPanel hosting will NOT work for APK builds
+    (Java/Android SDK not available on shared hosts).
+  ✓ Use a $4-6/mo VPS from DigitalOcean, Linode, Vultr.
+
+====================================================
+ OPTION A — Automated Setup (Recommended, 5 minutes)
+====================================================
+
+1. Spin up a fresh Ubuntu 22.04 VPS
+
+2. SSH in and run:
+     git clone https://github.com/YOU/web2app /var/www/web2app
+     cd /var/www/web2app
+     sudo bash server-setup.sh
+
+   The script will:
+     • Install Apache, PHP, MySQL, Java, Android SDK
+     • Download android.jar automatically
+     • Generate a signing keystore
+     • Create the database and import schema
+     • Configure Apache vhost
+     • Set all file permissions
+
+3. Edit config.php:
+     APP_URL = https://yourdomain.com
+
+4. Point your domain DNS → server IP
+   For HTTPS: sudo certbot --apache
+
+====================================================
+ OPTION B — Manual Setup
+====================================================
+
+STEP 1 — Install system packages
+──────────────────────────────────────────────────
+  sudo apt-get update
+  sudo apt-get install -y \
+    apache2 php8.1 libapache2-mod-php8.1 \
+    php8.1-mysql php8.1-zip php8.1-curl \
+    mysql-server \
+    openjdk-17-jdk-headless \
+    android-sdk android-sdk-build-tools \
+    dalvik-exchange \
+    python3 unzip curl
+
+STEP 2 — Install android.jar
+──────────────────────────────────────────────────
+  mkdir -p /var/www/web2app/sdk
+  # Download from GitHub (no Google account needed):
+  cd /tmp
+  curl -L -o android-platforms.zip \
+    https://codeload.github.com/Sable/android-platforms/zip/refs/heads/master
+  unzip android-platforms.zip \
+    "android-platforms-master/android-28/android.jar"
+  cp android-platforms-master/android-28/android.jar \
+    /var/www/web2app/sdk/android.jar
+
+STEP 3 — Generate signing keystore
+──────────────────────────────────────────────────
+  mkdir -p /var/www/web2app/keystore
+  keytool -genkeypair \
+    -keystore /var/www/web2app/keystore/app.keystore \
+    -alias web2app \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass YOUR_STRONG_PASSWORD \
+    -keypass YOUR_STRONG_PASSWORD \
+    -dname "CN=YourApp, O=YourCompany, C=US"
+
+  # Then update KEYSTORE_PASS in config.php
+
+STEP 4 — Database
+──────────────────────────────────────────────────
+  mysql -u root
+    CREATE DATABASE web2app;
+    CREATE USER 'web2app'@'localhost' IDENTIFIED BY 'strongpass';
+    GRANT ALL ON web2app.* TO 'web2app'@'localhost';
+    exit
+  mysql -u web2app -p web2app < /var/www/web2app/schema.sql
+
+STEP 5 — Upload files & configure
+──────────────────────────────────────────────────
+  Upload all files to /var/www/web2app/
+  Edit config.php:
+    DB_HOST, DB_NAME, DB_USER, DB_PASS
+    APP_URL = https://yourdomain.com
+    KEYSTORE_PASS = your password from Step 3
+
+STEP 6 — File permissions
+──────────────────────────────────────────────────
+  chown -R www-data:www-data /var/www/web2app
+  chmod 755 /var/www/web2app
+  chmod 757 /var/www/web2app/generated
+  chmod 757 /var/www/web2app/uploads/icons
+  chmod 700 /var/www/web2app/keystore
+  chmod 600 /var/www/web2app/keystore/app.keystore
+  chmod +x  /var/www/web2app/build-apk.sh
+
+STEP 7 — Verify
+──────────────────────────────────────────────────
+  Visit https://yourdomain.com/diagnostics.php
+  All tools should show ✅
+  Click "Run Test Build" to confirm
+
+====================================================
+ FILE STRUCTURE
+====================================================
+  web2app/
+  ├── index.php              Landing page
+  ├── register.php           Registration
+  ├── login.php              Login
+  ├── logout.php             Logout
+  ├── dashboard.php          User dashboard (live build polling)
+  ├── create-app.php         New app form
+  ├── generate.php           Build trigger + progress page
+  ├── build-status.php       AJAX polling endpoint
+  ├── diagnostics.php        Admin: check build tools
+  ├── download.php           Secure APK/ZIP download
+  ├── build-apk.sh           Shell build script (called by PHP)
+  ├── server-setup.sh        One-command VPS setup
+  ├── stripe-*.php           Stripe payment (optional)
+  ├── config.php             ★ Edit this
+  ├── layout.php             Shared HTML/CSS
+  ├── schema.sql             Database schema
+  ├── .htaccess              Security rules
+  ├── INSTALL.txt            This file
+  ├── sdk/
+  │   └── android.jar        Android API 28 stub (~45 MB)
+  ├── keystore/
+  │   └── app.keystore       APK signing keystore
+  ├── uploads/icons/         User icon uploads
+  └── generated/             Built APK files + temp build dirs
+
+====================================================
+ HOW APK BUILDS WORK
+====================================================
+
+1. User submits app config (URL, name, color, icon)
+2. PHP writes Android project files to generated/build_{id}/
+3. PHP calls build-apk.sh in background (nohup)
+4. Frontend polls build-status.php every 2.5 seconds
+5. build-apk.sh runs the pipeline:
+     aapt2 compile  → compile XML resources
+     aapt2 link     → link resources + generate R.java
+     javac          → compile Java → .class files
+     dx             → convert .class → classes.dex
+     zip            → assemble APK (resources + dex + assets)
+     zipalign       → align APK for optimal install
+     apksigner      → sign with V1+V2+V3 schemes
+6. Signed APK copied to generated/{slug}_{id}.apk
+7. DB updated → user sees download button + QR code
+
+====================================================
+ TROUBLESHOOTING
+====================================================
+
+Build fails immediately:
+  → Check /generated/build_{id}/build.log
+  → Visit /diagnostics.php
+
+"exec() disabled":
+  → Your PHP has exec() in disable_functions
+  → Edit php.ini and remove exec from disable_functions
+
+"dx not found":
+  → apt-get install dalvik-exchange
+
+"android.jar missing":
+  → Follow STEP 2 above
+
+APK installs but shows blank screen:
+  → The website URL may block WebView user-agent
+  → Test the URL in Chrome on Android first
+
+APK won't install ("Parse error"):
+  → Likely a broken build — retry from dashboard
+  → Check build log for errors
+
+"Install blocked" on phone:
+  → Enable "Install unknown apps" in phone settings
+  → Settings → Security → Install unknown apps
+  → Allow for your browser/Files app
+
+Build hangs forever:
+  → Check if www-data can exec bash scripts
+  → Run: sudo -u www-data bash /var/www/web2app/build-apk.sh test /tmp/t '{}'
+====================================================

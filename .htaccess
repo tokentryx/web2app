@@ -1,0 +1,51 @@
+Options -Indexes
+ServerSignature Off
+
+# ── Block sensitive paths ──────────────────────────────────────────────────────
+<FilesMatch "\.(sql|sh|keystore|log)$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+<Files "config.php">
+    Order allow,deny
+    Deny from all
+</Files>
+
+<Files "layout.php">
+    Order allow,deny
+    Deny from all
+</Files>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block access to generated builds (temp dirs) — APKs served via download.php
+    RewriteRule ^generated/build_.+ - [F,L]
+
+    # Block SDK and keystore dirs entirely
+    RewriteRule ^(sdk|keystore)/ - [F,L]
+
+    # Block PHP execution in uploads
+    RewriteRule ^uploads/.+\.php - [F,L]
+</IfModule>
+
+# ── Security headers ──────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# ── Cache static assets ───────────────────────────────────────────────────────
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css              "access plus 1 week"
+    ExpiresByType application/javascript "access plus 1 week"
+    ExpiresByType image/png             "access plus 1 month"
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json
+</IfModule>
